@@ -265,6 +265,7 @@ if('serviceWorker' in navigator){
   .sch-target.ko{background:#b03020;border-top-color:#e0301e;}
   .sch-target #mtK{font-size:24px;min-width:0;}
   .sch-target span:empty{display:none;}
+  #rTime{font-size:40px;} #rKT{color:#111;font-size:12px;}
   #result .btn-save:disabled{background:#9A9A9A;cursor:default;}
   .rank-full-ms small{font-size:0.6rem;font-weight:700;color:#777;margin-left:6px;}
   #grid{margin:0 auto auto;}   /* la rejilla pegada a la banda Busca (no centrada en vertical) */
@@ -410,7 +411,7 @@ if('serviceWorker' in navigator){
           <button class="start-btn rank-btn" ontouchend="event.stopPropagation();" onclick="showRanking()" aria-label="Ranking"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#333333" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 13.5v7.5M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 4H4v2a3 3 0 0 0 3 3M17 4h3v2a3 3 0 0 1-3 3"/></svg></button>
         </div>
       </div>
-  <div class="app-ver" style="margin-top:6px;padding-top:0;">v15</div>
+  <div class="app-ver" style="margin-top:6px;padding-top:0;">v16</div>
   <div id="user-name-bar" style="margin-top:8px;">
     <div style="display:flex;width:200px;gap:0;margin:0 auto;">
       <input id="user-ini-input" type="text" maxlength="3" placeholder="INI"
@@ -460,9 +461,9 @@ if('serviceWorker' in navigator){
   <section id="game" class="screen">
     <div class="game-body">
       <div class="stats">
-        <div class="stat"><div class="k">Cuadrados</div><div class="v" id="stLen">3</div></div>
-        <div class="stat main"><div class="k" id="stSpanK">Span</div><div class="v" id="stSpan">--</div></div>
-        <div class="stat"><div class="k" id="stAvgK">Media (ms)</div><div class="v" id="stAvg">--</div></div>
+        <div class="stat"><div class="k" id="stLenK">Ronda</div><div class="v" id="stLen">3</div></div>
+        <div class="stat main"><div class="k" id="stSpanK">Aciertos</div><div class="v" id="stSpan">--</div></div>
+        <div class="stat"><div class="k" id="stAvgK">Media (s)</div><div class="v" id="stAvg">--</div></div>
       </div>
       <div class="prog-row">
         <div class="progress"><i id="prog"></i></div>
@@ -647,7 +648,10 @@ var S={mode:'normal',stim:'vis',total:'f3',name:'RDS',sport:'',times:[],t0:0,run
    Hecho hasta el paso 8: las dos versiones con sus tres modos, resultado, Guardar y ranking.
    Ranking: ensayos = puntuacion (Normal/Extremo: span x secuencias acertadas; Limite: cuadrados acertados); gana la mas alta y, a igualdad,
    el menor tiempo por toque (avg). La marca lleva ademas span, ok (acertadas) y n (secuencias). Con 0 puntos no se puede guardar. Ranking y resultado definitivo: paso 8.
-   Progresion: una secuencia por longitud desde MT_MIN; termina al primer fallo o al acertar MT_MAX (9). Resultado = span = la mas larga acertada.
+   Progresion: una secuencia por longitud desde MT_MIN; v16 (Roberto, 17-dic-2026): termina en el PRIMER TOQUE equivocado (todos los modos).
+   Resultado = 'ronda,aciertos': cuadrados de la ronda en que fallo y cuantos acerto en ella (12,11). Se guarda en ensayos como ronda*100+aciertos (1211).
+   Las marcas de la v15 (ensayos = span, < 100) se leen como ronda span+1 sin aciertos ('8,-'). Segunda cifra y desempate: media por toque (s).
+   Ya no acaba en 9 cuadrados: desde 10 hay repetidos a la fuerza. Limite sigue entre 2 y 9.
    S.phase: '' parado | 'intro' explicacion | 'count' cuenta atras | 'show' presentando | 'answer' le toca al deportista | 'done' corregida | 'cut' anulada.
    Respuesta: se tocan tantos cuadrados como tenia la secuencia y SOLO ENTONCES se corrige (asi queda guardada la respuesta entera).
    Cada toque parpadea pero no se queda marcado: no da pistas de los que ya se han tocado. Tocar fuera de los cuadrados no cuenta.
@@ -661,7 +665,7 @@ var MT_TOL=3.5;                                    /* margen alrededor del cuadr
 var MT_BOUNCE_MS=250;                              /* dos toques seguidos al MISMO cuadrado en menos de esto = rebote del dedo: cuenta uno */
 var MT_TAP_MS=180;
 var MT_FIRST_MS=800, MT_MIN=3, MT_LOW=2, MT_REP=6, MT_REP_P=0.5, MT_RES_MS=1100, MT_LIM_MS=30000, MT_LIM_MIN=200,   /* con menos de 0,2 s no se empieza otra secuencia */
-     MT_MAX=MT_N;
+     MT_MAX=36, MT_LIM_MAX=MT_N;
 function filterInitials(el){ el.value=el.value.replace(/[^A-Za-z]/g,'').toUpperCase(); }
 function shuffleArr(a){ var i,j,t; for(i=a.length-1;i>0;i--){ j=Math.floor(Math.random()*(i+1)); t=a[i];a[i]=a[j];a[j]=t; } return a; }
 /* nueve sitios al azar, sin tocarse ni acercarse demasiado; si una tanda no cabe se empieza otra */
@@ -682,29 +686,48 @@ function mtLayout(w,h){
 function mtPlace(){ S.cells.forEach(function(c,i){ var p=S.pos[i]; c.style.left=(p[0]-MT_SIZE/2)/MT_W*100+'%'; c.style.top=(p[1]-MT_SIZE/2)/MT_H*100+'%'; }); }
 /* secuencia al azar de n cuadrados (0..8), distinta de la anterior. Desde MT_REP, a veces el cuadrado de la posicion j repite el de la i (j-i>=3) */
 function mtSeq(n, prev){
-  var all=MT_POS.map(function(_,i){ return i; }), s, k=0;
+  var all=MT_POS.map(function(_,i){ return i; }), s, k=0, l, i;
+  if(n>MT_N){   /* mas cuadrados que sitios: repartidos por igual y sin repetir hasta que hayan salido otros dos */
+    for(k=0;k<3000;k++){
+      for(l=[];l.length<n;) l=l.concat(shuffleArr(all.slice()).slice(0,n-l.length));
+      if(k<2999) shuffleArr(l);
+      for(i=1;i<n;i++) if(l[i]===l[i-1]||l[i]===l[i-2]) break;
+      if(i>=n) break;
+    }
+    return l;
+  }
   do { s=shuffleArr(all.slice()).slice(0,n); k++; } while(prev && k<20 && s.join()===prev.join());
-  if(n>=MT_REP && Math.random()<MT_REP_P){ var j=3+Math.floor(Math.random()*(n-3)), i=Math.floor(Math.random()*(j-2)); s[j]=s[i]; }
+  if(n>=MT_REP && Math.random()<MT_REP_P){ var j=3+Math.floor(Math.random()*(n-3)); i=Math.floor(Math.random()*(j-2)); s[j]=s[i]; }
   return s;
 }
 /* n numeros de menor a mayor: 4 por decena, sin consecutivos y sin saltos grandes */
 function mtNums(n){
-  var dec=Math.ceil(n/4), d0, l, i, d, ok;
+  var dec=Math.ceil(n/4), d0, l, i, d, k, t, g, ok;
   for(;;){
     d0=1+Math.floor(Math.random()*(10-dec)); l=[];
-    for(i=0;i<n;i++) l.push((d0+Math.floor(i/4))*10+Math.floor(Math.random()*10));
-    l.sort(function(a,b){ return a-b; });
-    for(ok=true,i=1;i<n;i++){ d=l[i]-l[i-1]; if(d<2||d>6) ok=false; }
-    if(ok) return l;
+    for(d=0;d<dec;d++){
+      for(t=0,ok=false;t<200 && !ok;t++){
+        g=[]; k=Math.min(4,n-4*d); for(i=0;i<k;i++) g.push((d0+d)*10+Math.floor(Math.random()*10));
+        g.sort(function(a,b){ return a-b; });
+        for(ok=true,i=0;i<k;i++){ var pv=i?g[i-1]:l[l.length-1]; if(pv!=null && (g[i]-pv<2||g[i]-pv>6)) ok=false; }
+      }
+      if(!ok) break; l=l.concat(g);
+    }
+    if(l.length===n) return l;
   }
 }
 /* orden de salida: barajado y, desde 3, nunca ya ordenado en ninguno de los dos sentidos */
 function mtNumSeq(n,seq){
-  var l=mtNums(n), s, up, dn, i=-1, j=-1;
-  if(seq) seq.forEach(function(c,k){ var q=seq.indexOf(c); if(q<k){ i=q; j=k; } });   /* el repetido: sus dos numeros no pueden ir seguidos */
-  do { s=shuffleArr(l.slice()); up=s.join()===l.join(); dn=s.join()===l.slice().reverse().join(); } while(n>2 && (up||dn || (j>=0 && Math.abs(l.indexOf(s[i])-l.indexOf(s[j]))<2)));
+  var l=mtNums(n), s, up, dn, bad, k=0;
+  do { s=shuffleArr(l.slice()); up=s.join()===l.join(); dn=s.join()===l.slice().reverse().join(); k++;
+    bad=!!seq && k<3000 && mtOrder(seq,s).some(function(c,i,o){ return i && c===o[i-1]; });   /* los numeros de un cuadrado repetido no pueden ir seguidos */
+  } while(n>2 && (up||dn||bad));
   return s;
 }
+/* resultado 'ronda,aciertos' a partir de ensayos; las marcas de la v15 son el span */
+function mtSec(ms){ return ((ms||0)/1000).toFixed(3).replace('.',','); }
+function mtE(x,mode){ var e=x.ensayos||0; return mode==='limite'||e>=100||!e?e:(e+1)*100; }
+function mtRd(e){ return e<100?(e+1)+',–':Math.floor(e/100)+','+e%100; }
 function mtCover(){ S.cells.forEach(function(c){ c.textContent=''; }); }
 function mtFit(){
   var g=$('grid'), w=g&&g.parentNode; if(!w) return;
@@ -753,7 +776,7 @@ function mtHelp(ver,mode){
     t[1]=t[1].replace(/\.$/,'')+', <b>lo más rápido que puedas</b>.';
     t.push('Si aciertas, sale uno más; si fallas, uno menos. Los cuadrados cambian de sitio cada vez.');
     t.push('Tienes <b>'+MT_LIM_MS/1000+' segundos</b>, que solo corren en tu turno. Solo suman las secuencias acertadas.');
-  } else t.push('Empieza con '+MT_MIN+' y cada vez hay uno más, en otros sitios. <b>Termina al primer fallo.</b> Cuando hay muchos, un cuadrado puede salir dos veces.');
+  } else t.push('Empieza con '+MT_MIN+' y cada vez hay uno más, en otros sitios. <b>Al primer cuadrado que falles, se acaba.</b> Cuando hay muchos, un cuadrado puede salir dos veces.');
   function row(k,l,c){ return '<div class="mt-ex"><span>'+k+'</span>'+l.map(function(v){ return '<i class="'+c+'">'+v+'</i>'; }).join('<em>&#8594;</em>')+'</div>'; }
   return '<ol'+(t.length>3?' class="l4"':'')+'>'+t.map(function(x){ return '<li>'+x+'</li>'; }).join('')+'</ol><div class="mt-exs">'+row('Salen',out,'a')+row('Tocas',tap,'b')+'</div>';
 }
@@ -774,9 +797,10 @@ function runGame(){
 function mtStats(){
   var c=calc(), lim=mtLim();
   $('stLen').textContent=String(S.len);
-  $('stSpanK').textContent=lim?'Aciertos':'Span'; $('stSpan').textContent=lim?String(S.pts):(S.span?String(S.span):'--');
-  $('stAvgK').textContent=lim?'Quedan (s)':'Media (ms)';
-  if(lim) mtClock(); else $('stAvg').textContent=c.n?String(Math.round(c.avg)):'--';
+  $('stLenK').textContent=lim?'Cuadrados':'Ronda';
+  $('stSpanK').textContent='Aciertos'; $('stSpan').textContent=lim?String(S.pts):((S.phase==='done'?mtHits():0)+'/'+S.len);
+  $('stAvgK').textContent=lim?'Quedan (s)':'Media (s)';
+  if(lim) mtClock(); else $('stAvg').textContent=c.n?mtSec(c.avg):'--';
 }
 function mtTrials(len){ return S.recs.filter(function(r){ return r.len===len; }); }
 /* secuencia nueva de la longitud actual (si la app esta en segundo plano, espera a que vuelva) */
@@ -828,7 +852,8 @@ function mtDown(e){
   S.rts.push(Math.round(t-S.tPrev)); S.tPrev=t; S.resp.push(i);
   var c=S.cells[i]; c.classList.add('tap'); clearTimeout(c.__t); c.__t=setTimeout(function(){ c.classList.remove('tap'); }, MT_TAP_MS);
   sndSymbol(); mtProg(S.resp.length/S.seq.length);
-  if(S.resp.length>=S.seq.length || (mtLim() && i!==mtExpected()[S.resp.length-1])) mtCheck();
+  if(!mtLim()) $('stSpan').textContent=mtHits()+'/'+S.len;
+  if(S.resp.length>=S.seq.length || i!==mtExpected()[S.resp.length-1]) mtCheck();   /* v16: el primer toque equivocado acaba */
 }
 /* se acabo el tiempo de Limite a mitad de respuesta: suma lo que llevaba bien */
 function mtTimeUp(){
@@ -840,12 +865,14 @@ function mtRec(ok,err,end){
     lat:S.rts.length?S.rts[0]:null, rts:S.rts.slice(), tt:Math.round(S.tPrev-S.tAns), at:Date.now()};
   if(end) o.end=end; return o;
 }
+function mtHits(){ var ex=mtExpected(), k=0; while(k<S.resp.length && S.resp[k]===ex[k]) k++; return k; }   /* aciertos seguidos de la ronda */
 function mtCheck(){
   var ex=mtExpected(), err=null, i;
   for(i=0;i<ex.length;i++) if(S.resp[i]!==ex[i]){ err=i+1; break; }
   var rec=mtRec(err===null,err);
   if(mtLim()){ mtTickOff(); S.used+=S.tPrev-S.tAns; if(rec.ok) S.pts+=S.len; }
-  S.recs.push(rec); if(rec.ok){ S.times=S.times.concat(rec.rts); S.nOk++; S.span=Math.max(S.span,S.len); }   /* la media solo cuenta las secuencias acertadas */
+  S.recs.push(rec); if(rec.ok){ S.times=S.times.concat(rec.rts); S.nOk++; S.span=Math.max(S.span,S.len); }   /* la media solo cuenta toques acertados */
+  else if(!mtLim()) S.times=S.times.concat(rec.rts.slice(0,err-1));
   S.phase='done'; S.lock=true; S.running=false;
   S.to=setTimeout(function(){ S.to=0; mtResult(rec); }, MT_TAP_MS+70);   /* deja ver y oir el ultimo toque */
 }
@@ -856,21 +883,21 @@ function mtResult(rec){
 }
 /* que toca despues de corregir: un cuadrado mas o el final (Limite: uno mas o uno menos) */
 function mtAdvance(){
-  if(mtLim()){ S.len=S.recs[S.recs.length-1].ok?Math.min(MT_MAX,S.len+1):Math.max(MT_LOW,S.len-1); mtNext(); return; }
+  if(mtLim()){ S.len=S.recs[S.recs.length-1].ok?Math.min(MT_LIM_MAX,S.len+1):Math.max(MT_LOW,S.len-1); mtNext(); return; }
   if(!S.recs[S.recs.length-1].ok){ mtFinish('fail'); return; }
   if(S.len>=MT_MAX){ mtFinish('max'); return; }
   S.len++; mtNext();
 }
-function mtScore(){ return S.span; }
+function mtScore(){ var l=S.recs[S.recs.length-1]; if(!l) return 0; var h=l.ok?l.len:l.err-1; return l.len<=MT_MIN&&!h?0:l.len*100+h; }   /* sin acertar ninguno: nada que guardar */
 /* grafica del resultado: una barra por secuencia, tan alta como sus cuadrados (la cortada por el reloj, los que dio tiempo a tocar) */
 function mtChart(){
-  var l=S.recs, n=l.length, W=320, H=100, top=20, base=H-6, bw=Math.min(26,(W-16)/Math.max(n,1)), x0=(W-bw*n)/2, g=Math.min(4,bw*0.2), s, i, v, h, col;
+  var l=S.recs, n=l.length, mx=Math.max.apply(null,[MT_N].concat(l.map(function(q){ return q.len; }))), W=320, H=100, top=20, base=H-6, bw=Math.min(26,(W-16)/Math.max(n,1)), x0=(W-bw*n)/2, g=Math.min(4,bw*0.2), s, i, v, h, col;
   s='<svg viewBox="0 0 '+W+' '+H+'" font-family="Arial" role="img" aria-label="Cuadrados de cada secuencia"><g font-size="10" font-weight="700" fill="#555"><rect x="54" y="2" width="9" height="9" fill="#222"/><text x="67" y="10">Acertada</text><rect x="130" y="2" width="9" height="9" fill="#c8321f"/><text x="143" y="10">Fallada</text><rect x="196" y="2" width="9" height="9" fill="#9a9a9a"/><text x="209" y="10">Sin tiempo</text></g>';
   if(!mtLim()) s=s.replace(/<rect x="196"[\s\S]*?Sin tiempo<\/text>/,'').replace('<g ','<g transform="translate(37 0)" ');
   for(i=0;i<n;i++){
-    v=l[i].end?l[i].resp.length:l[i].len; h=Math.max(2,(base-top-12)*v/MT_MAX); col=l[i].end?'#9a9a9a':l[i].ok?'#222':'#c8321f';
+    v=l[i].end?l[i].resp.length:l[i].len; h=Math.max(2,(base-top-12)*v/mx); col=l[i].end?'#9a9a9a':l[i].ok?'#222':'#c8321f';
     s+='<rect x="'+(x0+i*bw+g/2).toFixed(1)+'" y="'+(base-h).toFixed(1)+'" width="'+(bw-g).toFixed(1)+'" height="'+h.toFixed(1)+'" fill="'+col+'"/>';
-    if(bw>=9) s+='<text x="'+(x0+(i+0.5)*bw).toFixed(1)+'" y="'+(base-h-3).toFixed(1)+'" text-anchor="middle" font-size="10" font-weight="700" fill="'+col+'">'+v+'</text>';
+    if(bw>=9) s+='<text x="'+(x0+(i+0.5)*bw).toFixed(1)+'" y="'+(base-h-3).toFixed(1)+'" text-anchor="middle" font-size="10" font-weight="700" fill="'+col+'">'+(!mtLim()&&l[i].err?(l[i].err-1)+'/'+v:v)+'</text>';
   }
   $('resChart').innerHTML=s+'</svg>';
 }
@@ -878,12 +905,12 @@ function mtChart(){
 function mtFinish(why){
   var c=calc(), tt=S.recs.reduce(function(a,r){ return a+r.tt; },0);
   mtStop(); S.why=why;
-  var lim=mtLim();
-  $('resMsg').textContent=(S.stim==='num'?'Numérica · ':'')+(lim?'Límite · ':S.mode==='extremo'?'Extremo · ':'')+(why==='time'?'Se acabó el tiempo':why==='max'?'¡Has llegado al máximo!':'Fallo con '+S.len+' cuadrados'); $('resMsg').style.display='block';
-  $('rK1').textContent=lim?'Aciertos':'Span'; $('rAvg').textContent=String(lim?S.pts:S.span); $('rK2').textContent=lim?'cuadrados en '+MT_LIM_MS/1000+' s':'cuadrados recordados';
-  $('rKT').textContent=lim?'Span':'Cuadrados al fallar'; $('rTime').textContent=lim?String(S.span):(why==='max'?'--':String(S.len));
-  $('rK3').textContent=lim?'Secuencias acertadas':'Acertadas'; $('rBest').textContent=S.nOk+' de '+S.recs.filter(function(r){ return !r.end; }).length;
-  $('rK4').textContent='Ms por toque'; $('rWorst').textContent=c.n?String(Math.round(c.avg)):'--';
+  var lim=mtLim(), last=S.recs[S.recs.length-1], tot=S.recs.reduce(function(a,q){ return a+(q.ok?q.len:q.err?q.err-1:0); },0);
+  $('resMsg').textContent=(S.stim==='num'?'Numérica · ':'')+(lim?'Límite · ':S.mode==='extremo'?'Extremo · ':'')+(why==='time'?'Se acabó el tiempo':why==='max'?'¡Has llegado al máximo!':'Fallo en el cuadrado '+last.err+' de '+last.len); $('resMsg').style.display='block';
+  $('rK1').textContent=lim?'Aciertos':'Resultado'; $('rAvg').textContent=lim?String(S.pts):last.len+','+(last.ok?last.len:last.err-1); $('rK2').textContent=lim?'cuadrados en '+MT_LIM_MS/1000+' s':'ronda, aciertos en ella';
+  $('rTime').textContent=c.n?mtSec(c.avg):'--'; $('rKT').textContent='Media (s)';
+  $('rBest').textContent=S.span?String(S.span):'--'; $('rK3').textContent='Ronda superada';
+  $('rWorst').textContent=lim?S.nOk+' de '+S.recs.filter(function(q){ return !q.end; }).length:String(tot); $('rK4').textContent=lim?'Secuencias acertadas':'Cuadrados acertados';
   S.resAvg=c.avg; S.resTotal=tt; S.resEnsayos=lim?S.pts:mtScore();
   var gb=$('btnGuardar'), cero=!S.resEnsayos;
   S.saved=cero?null:false; gb.disabled=cero; gb.textContent=cero?'Sin puntos que guardar':'Guardar resultado';
@@ -950,7 +977,7 @@ function loadLb(k){ try{ return JSON.parse(localStorage.getItem(k)||'[]'); }catc
 function rankCacheKey(mode,stim,total){ return 'rds_mtest_rankcache_'+mode+'_'+stim+'_'+total; }
 function loadRankCache(k){ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } }
 function saveRankCache(k,rows){ try{ localStorage.setItem(k, JSON.stringify(rows)); localStorage.setItem(k+'_ts', String(Date.now())); }catch(e){} }
-function sortLb(lb){ lb.sort(function(a,b){ return ((b.ensayos||0)-(a.ensayos||0))||(a.avg-b.avg); }); }
+function sortLb(lb,mode){ lb.sort(function(a,b){ return (mtE(b,mode)-mtE(a,mode))||(a.avg-b.avg); }); }
 function saveScore(avg,total){
   var nm = S.sport ? (S.name+'-'+S.sport) : S.name;
   var rec={ mode:S.mode, stim:S.stim, total:S.total, name:nm, ensayos:S.resEnsayos, avg:Math.round(avg), tt:Math.round(total), span:S.span, ok:S.nOk, n:S.recs.length, ts:Date.now() };
@@ -1012,7 +1039,7 @@ function renderRankList(list, el, m, latest){
   function rankBetter(a,b){
     if(a==null) return false; if(b==null) return true;
     var av=(a.avg==null?9999:a.avg), bv=(b.avg==null?9999:b.avg);
-      var ae=(a.ensayos||0), be=(b.ensayos||0);
+      var ae=mtE(a,m), be=mtE(b,m);
       return ae>be || (ae===be && av<bv);
   }
   var medals=['gold','silver','bronze'];
@@ -1036,7 +1063,7 @@ function renderRankList(list, el, m, latest){
     pos.textContent=posLabel;
     var nm=document.createElement('div');nm.className='rank-full-name';nm.textContent=entry.name;
     var ms=document.createElement('div');ms.className='rank-full-ms';
-    ms.textContent=m==='limite'?(entry.ensayos||0)+' pts':'Span '+(entry.ensayos||0); var sm=document.createElement('small'); sm.textContent=(m==='limite'&&entry.span?'span '+entry.span+' · ':'')+entry.avg+' ms'; ms.appendChild(sm);
+    ms.textContent=m==='limite'?(entry.ensayos||0)+' pts':mtRd(entry.ensayos||0); var sm=document.createElement('small'); sm.textContent=mtSec(entry.avg)+' s'; ms.appendChild(sm);
     var dt=document.createElement('div');dt.className='rank-full-date';dt.textContent=entry.ts?fmtDate(entry.ts):'';
     row.appendChild(pos);row.appendChild(nm);row.appendChild(ms);row.appendChild(dt);
     return row;
@@ -1342,10 +1369,10 @@ function xRes(a,b){ return a+' &ndash; '+b; }
    Jugador 1 = mitad de abajo, jugador 2 = mitad de arriba (girada 180 grados). Los dos ven LA MISMA secuencia en los mismos sitios, cada
    uno desde su lado, y responden a la vez. El tablero es apaisado (XB_W x XB_H) para que los cuadrados quepan grandes en media pantalla.
    DECISIONES MIAS (sin confirmar): el set empieza en X_MIN (3) cuadrados. Si aciertan los dos, uno mas; si fallan los dos, otra con los
-   mismos; si solo falla uno, pierde el set. La velocidad no cuenta, salvo si los dos aciertan MT_MAX (9): gana el que tardo menos.
+   mismos; si solo falla uno, pierde el set. La velocidad no cuenta, salvo si los dos aciertan X_MAX (9): gana el que tardo menos.
    No se sabe quien ha acertado hasta que terminan los dos. X_LIMIT (6 s) sin tocar = secuencia fallada (como Memory Cards).
    Al que falla se le ensena el orden correcto. Sin ranking. Si la app pasa a segundo plano, esa secuencia se anula y sale otra igual de larga. */
-var XB_W=132, XB_H=88, X_MIN=3, X_LIMIT=6000, X_OK_MS=1200, X_KO_MS=2400;
+var XB_W=132, XB_H=88, X_MIN=3, X_MAX=MT_N, X_LIMIT=6000, X_OK_MS=1200, X_KO_MS=2400;
 function xNum(){ return X.ver==='num'; }
 function xInv(){ return X.mode==='extremo'; }
 function xRuleTxt(){ return xNum() ? (xInv()?'mayor a menor':'menor a mayor') : (xInv()?'al revés':'mismo orden'); }
@@ -1452,6 +1479,7 @@ function xPress(p,x,y,ts){
   if(l.length && l[l.length-1]===i && t-X.tPrev[p]<MT_BOUNCE_MS) return;
   X.tPrev[p]=t; l.push(i); sndSymbol();
   var c=xCells(p)[i]; c.classList.add('tap'); clearTimeout(c.__t); c.__t=setTimeout(function(){ c.classList.remove('tap'); }, MT_TAP_MS);
+  if(i!==X.want[l.length-1]){ xDone(p,'ko'); return; }   /* v16: el primer toque equivocado es fallo */
   if(l.length<X.len){ xTurn(p,X_LIMIT); return; }
   xDone(p, l.join()===X.want.join()?'ok':'ko');
 }
@@ -1467,10 +1495,10 @@ function xJudge(){
   X.to=0; if(!X.on) return;
   for(p=0;p<2;p++){ xBand(p,X.res[p]==='ok'?'Correcto':X.res[p]==='time'?'Tiempo agotado':'Fallo','',X.res[p]==='ok'?'ok':'ko'); if(X.res[p]!=='ok') xSolve(p); }
   if(a!==b) win=a?0:1;
-  else if(a && X.len>=MT_MAX && X.tt[0]!==X.tt[1]){ win=X.tt[0]<X.tt[1]?0:1; fast=true; }
+  else if(a && X.len>=X_MAX && X.tt[0]!==X.tt[1]){ win=X.tt[0]<X.tt[1]?0:1; fast=true; }
   if(a&&b) sndGood(); else sndFail();
   if(win>=0){ X.games[win]++; X.hist.push(X.len); xRender(); X.to=setTimeout(function(){ X.to=0; xGameEnd(win,fast); }, X_KO_MS); return; }
-  if(a){ if(X.len<MT_MAX) X.len++; for(p=0;p<2;p++) xBand(p,'Correcto','los dos: uno más','ok'); }
+  if(a){ if(X.len<X_MAX) X.len++; for(p=0;p<2;p++) xBand(p,'Correcto','los dos: uno más','ok'); }
   else for(p=0;p<2;p++) xBand(p,X.res[p]==='time'?'Sin tiempo':'Fallo','los dos: otra igual','ko');
   X.to=setTimeout(function(){ X.to=0; xRound(); }, a?X_OK_MS:X_KO_MS);
 }
@@ -1491,7 +1519,7 @@ function xGameEnd(i,fast){
   }
   X.state='between'; X.ready=[false,false];
   for(p=0;p<2;p++){
-    t=fast?'Los dos acertasteis '+MT_MAX+' cuadrados; '+(p===i?'fuiste m&aacute;s r&aacute;pido':'tu rival fue m&aacute;s r&aacute;pido')
+    t=fast?'Los dos acertasteis '+X_MAX+' cuadrados; '+(p===i?'fuiste m&aacute;s r&aacute;pido':'tu rival fue m&aacute;s r&aacute;pido')
       :p===i?'Acertaste '+X.len+' cuadrados y tu rival no'
       :X.res[p]==='time'?'Se te acab&oacute; el tiempo con '+X.len+' cuadrados':'Fallaste con '+X.len+' cuadrados';
     xPanel(p,'<div class="x2-pt">Has '+(p===i?'ganado':'perdido')+' el set '+X.gameNo+'</div><div class="x2-pr">'+t+'<br>Sets '+xRes(X.games[p],X.games[1-p])+'</div>'+xBtn('next','Continuar'));
@@ -3677,7 +3705,7 @@ L.std=function(o){
 /* RDS LAB · ADAPTADOR Memory Test (v1, 2026-12-17). Usa la base comun (@std, lab-std.js). Solo actua con ?lab=1. Opciones = LAB_APPS de SuiteRDS.
    Un ensayo = una SECUENCIA: ok, len (cuadrados), rt = media por toque en ms, stim/orden/resp/nums (cuadrados numerados del 1 al 9), lat, rts, pos.
    La medida principal es el span (Limite: cuadrados acertados), no el tiempo: en SuiteRDS la app lleva lvl:true.
-   completedR = marca del ranking (Normal/Extremo: span; Limite: cuadrados acertados). Nunca sale fallido: el primer fallo es el final normal. */
+   completedR = marca del ranking (Normal/Extremo: ronda*100+aciertos; Limite: cuadrados acertados). Nunca sale fallido: el primer fallo es el final normal. */
 (function(){ var L=window.RDSLAB; if(!L) return;
 L.app='memorytest'; L.appName='Memory Test';
 L.opts=[ {k:'mo', label:'Modo', def:'normal', items:[['normal','Normal'],['extremo','Extremo'],['limite','Límite']]},
