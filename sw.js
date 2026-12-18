@@ -1,5 +1,5 @@
 /* RDS Memory Test - Service Worker */
-var CACHE = 'memorytest-v17';
+var CACHE = 'memorytest-v18';
 var ASSETS = [
   './',
   './index.html',

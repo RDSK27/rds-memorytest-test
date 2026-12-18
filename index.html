@@ -411,7 +411,7 @@ if('serviceWorker' in navigator){
           <button class="start-btn rank-btn" ontouchend="event.stopPropagation();" onclick="showRanking()" aria-label="Ranking"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#333333" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 13.5v7.5M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 4H4v2a3 3 0 0 0 3 3M17 4h3v2a3 3 0 0 1-3 3"/></svg></button>
         </div>
       </div>
-  <div class="app-ver" style="margin-top:6px;padding-top:0;">v17</div>
+  <div class="app-ver" style="margin-top:6px;padding-top:0;">v18</div>
   <div id="user-name-bar" style="margin-top:8px;">
     <div style="display:flex;width:200px;gap:0;margin:0 auto;">
       <input id="user-ini-input" type="text" maxlength="3" placeholder="INI"
@@ -660,7 +660,7 @@ var S={mode:'normal',stim:'vis',total:'f3',name:'RDS',sport:'',times:[],t0:0,run
 var MT_W=100, MT_H=120, MT_SIZE=18;                /* tablero de 100 x 120 unidades; lado del cuadrado */
 var MT_POS=[[52,13],[17,19],[84,27],[34,44],[66,52],[13,69],[45,79],[80,98],[24,104]];   /* centros de reserva (y de la explicacion) */
 var MT_N=9, MT_SEP=25, MT_EDGE=12;                 /* separacion minima entre centros (hueco de 7 unidades) y margen al borde */
-var MT_ON_MS=700, MT_OFF_MS=300;                   /* 1 s por cuadrado: 0,7 s marcado + 0,3 s de hueco */
+var MT_ON_MS=450, MT_OFF_MS=250;                   /* 0,7 s por cuadrado: 0,45 s marcado + 0,25 s de hueco (hasta la v17, 1 s; Roberto lo quiso mas rapido el 18-dic-2026) */
 var MT_TOL=3.5;                                    /* margen alrededor del cuadrado (la mitad del menor hueco entre dos) */
 var MT_BOUNCE_MS=250;                              /* dos toques seguidos al MISMO cuadrado en menos de esto = rebote del dedo: cuenta uno */
 var MT_TAP_MS=180;
@@ -3431,7 +3431,7 @@ window.addEventListener('resize', function(){ if(M.d && M.d.state==='end') endFi
  +'.mtm.dim .mt-board{opacity:.6;}.mtm.dim.hid .mt-board{opacity:.3;}'
  +'.mtm-d{flex:none;height:34px;display:flex;align-items:center;justify-content:center;gap:7px;}.mtm-d i{width:15px;height:15px;border-radius:50%;background:#d0d0d0;border:1px solid #999;box-sizing:border-box;}.mtm-d i.ok{background:#1f9a45;border-color:#1f7a3d;}';
  document.head.appendChild(s); })();
-var GOAL=7, AGAIN_MS=2000, cur=null;   /* cur: lo que hay en pantalla en el movil que espera */
+var GOAL=7, AGAIN_MS=2000, AGAIN_ON=280, AGAIN_OFF=120, cur=null;   /* cur: lo que hay en pantalla en el movil que espera */
 function goal(cfg){ return +((cfg||{}).me)||GOAL; }
 function num(cfg){ return cfg.ve==='num'; }
 function inv(cfg){ return cfg.mo==='extremo'; }
@@ -3451,15 +3451,18 @@ function frame(stage, ctx, step, cls){
     dots:function(k){ for(var j=0;j<dots.length;j++) dots[j].className=j<k?'ok':''; },
     cover:function(){ for(var j=0;j<this.sq.length;j++){ this.sq[j].textContent=''; this.sq[j].classList.remove('on'); } }};
 }
-/* la presentacion de la app (mismos tiempos), programada contra la hora de inicio; fin() cuando se ha tapado todo */
-function present(F, again, fin){   /* again: tras un fallo, espera a que se quite el aviso rojo (1,8 s), que tapa el tablero */
-  var t0=performance.now()+(again?AGAIN_MS:MT_FIRST_MS), st=MT_ON_MS+MT_OFF_MS, i=0, to=0;
+/* la presentacion de la app (mismos tiempos la primera vez), programada contra la hora de inicio; fin() cuando se ha tapado todo */
+function present(F, again, fin){   /* again: tras un fallo, la misma secuencia va mas rapida (0,4 s por cuadrado) y espera a que se quite el aviso rojo (1,8 s), que tapa el tablero */
+  var t0=performance.now()+(again?AGAIN_MS:MT_FIRST_MS), on_=again?AGAIN_ON:MT_ON_MS, st=on_+(again?AGAIN_OFF:MT_OFF_MS), i=0, to=0;
   function at(ms,f){ to=setTimeout(f, Math.max(0,t0+ms-performance.now())); }
-  function on(){ var c=F.sq[F.Q.s[i]]; c.classList.add('on'); if(F.Q.n) c.textContent=String(F.Q.n[i]); at(i*st+MT_ON_MS,off); }
+  function on(){ var c=F.sq[F.Q.s[i]]; c.classList.add('on'); if(F.Q.n) c.textContent=String(F.Q.n[i]); at(i*st+on_,off); }
   function off(){ F.sq[F.Q.s[i]].classList.remove('on'); i++; at(i*st, i<F.L?on:function(){ to=0; F.cover(); fin(); }); }
   at(0,on);
   return function(){ clearTimeout(to); };
 }
+/* ctx.tries suma los fallos de TODO el set: solo es repeticion si ha subido desde que este movil vio por primera vez esta secuencia */
+var seen={k:'',t:0};
+function isAgain(ctx){ var Q=ctx.set.q[ctx.step], k=Q.p.join()+'|'+Q.s.join(), t=ctx.tries||0; if(seen.k!==k) seen={k:k,t:t}; return t>seen.t; }
 function stopIdle(){ if(cur){ cur.stop(); cur=null; } }
 window.MPA={
   id:'memorytest', name:'Memory Test', grpOnly:true, fair:true, unit:'cuadrados',
@@ -3479,17 +3482,17 @@ window.MPA={
     stopIdle();
     var who=(ctx.names||{})[ctx.act]||'?', F;
     if(!ctx.playing || ctx.fin || ctx.out){ F=frame(stage,ctx,-1,'dim'); F.say(ctx.playing?(ctx.out?'Terminado':'¡Meta!'):'Preparados', ctx.playing?'':rule(ctx.cfg), inv(ctx.cfg)); return; }
-    F=frame(stage,ctx,ctx.step,'dim'); F.say('Le toca a '+who, ctx.tries?'otra vez':F.L+' cuadrados');
+    var again=isAgain(ctx); F=frame(stage,ctx,ctx.step,'dim'); F.say('Le toca a '+who, again?'otra vez':F.L+' cuadrados');
     var me=cur={F:F, step:ctx.step, stop:function(){}};
-    me.stop=present(F,ctx.tries,function(){ F.root.classList.add('hid'); F.say(who+' responde', rule(ctx.cfg), inv(ctx.cfg)); });
+    me.stop=present(F,again,function(){ F.root.classList.add('hid'); F.say(who+' responde', rule(ctx.cfg), inv(ctx.cfg)); });
   },
   idleUpd:function(stage,ctx){ if(cur && cur.step===ctx.step) cur.F.dots(ctx.pg&&ctx.pg.s===ctx.step?ctx.pg.n:0); },
   active:function(stage,ctx,done){
     stopIdle();
-    var F=frame(stage,ctx,ctx.step,'me'), want=mtOrder(F.Q.s,F.Q.n,inv(ctx.cfg)), pos=[], i, k=0, live=false, tPrev=0, last=-1, rts=[], area=F.root.querySelector('.mtm-a');
+    var again=isAgain(ctx), F=frame(stage,ctx,ctx.step,'me'), want=mtOrder(F.Q.s,F.Q.n,inv(ctx.cfg)), pos=[], i, k=0, live=false, tPrev=0, last=-1, rts=[], area=F.root.querySelector('.mtm-a');
     for(i=0;i<MT_N;i++) pos.push([F.Q.p[2*i],F.Q.p[2*i+1]]);
-    F.say('¡Te toca!', ctx.tries?'otra vez':F.L+' cuadrados');
-    var stop=present(F,ctx.tries,function(){ live=true; tPrev=performance.now(); F.say('Tu turno', rule(ctx.cfg), inv(ctx.cfg)); });
+    F.say('¡Te toca!', again?'otra vez':F.L+' cuadrados');
+    var stop=present(F,again,function(){ live=true; tPrev=performance.now(); F.say('Tu turno', rule(ctx.cfg), inv(ctx.cfg)); });
     function down(e){
       if(e.cancelable) e.preventDefault(); if(!live || e.button>0) return;
       var r=F.board.getBoundingClientRect(), h=mtNear(pos,(e.clientX-r.left)/r.width*MT_W,(e.clientY-r.top)/r.height*MT_H); if(h<0) return;
